@@ -21,7 +21,7 @@ const NEIGHBOURS: [(usize, usize); 8] = [
 ];
 const VISITED: char = '$';
 static CHARS_ORDER: LazyLock<HashMap<char, i32>> =
-    LazyLock::new(|| HashMap::from_iter(("aąbcćdeęfghijklłmnńoóprsśtuvwxyzźż".chars()).zip(1..)));
+    LazyLock::new(|| HashMap::from_iter(("aąbcćdeęfghijklłmnńoópqrsśtuvwxyzźż".chars()).zip(1..)));
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Board {
@@ -86,7 +86,8 @@ impl Board {
             (
                 -(word.chars().count() as i32),
                 word.chars()
-                    .map(|letter| *CHARS_ORDER.get(&letter).unwrap())
+                    // Letters missing from CHARS_ORDER go last
+                    .map(|letter| CHARS_ORDER.get(&letter).copied().unwrap_or(i32::MAX))
                     .collect::<Vec<i32>>(),
             )
         });
@@ -124,5 +125,12 @@ mod tests {
         let board = Board::from_str("żexxxxxxxxxxxxxx").unwrap();
 
         assert_eq!(board.good_words(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn words_with_q_do_not_crash() {
+        let board = Board::from_str("bouteuqixxxxxxxx").unwrap();
+
+        assert!(board.good_words().contains(&"boutique".to_string()));
     }
 }
