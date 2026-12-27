@@ -6,6 +6,7 @@ use axum::{Form, Router};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::LazyLock;
+use std::time::Duration;
 use tera::Tera;
 
 static TEMPLATES: LazyLock<tera::Tera> = LazyLock::new(|| {
@@ -26,7 +27,7 @@ static TEMPLATES: LazyLock<tera::Tera> = LazyLock::new(|| {
 });
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    let builder = reqwest::ClientBuilder::new();
+    let builder = reqwest::ClientBuilder::new().timeout(Duration::from_secs(10));
     builder.build().expect("ClientBuilder does not error")
 });
 
@@ -51,6 +52,12 @@ async fn root() -> Result<impl IntoResponse, (StatusCode, String)> {
 pub struct Boggle {
     boggle: String,
 }
+
+fn backend_failed(e: reqwest::Error) -> (StatusCode, String) {
+    println!("Got an error querying backend: {e:?}");
+    (StatusCode::BAD_GATEWAY, "Backend failed".to_string())
+}
+
 async fn boggle_rob(Form(boggle): Form<Boggle>) -> Result<impl IntoResponse, (StatusCode, String)> {
     let boggle = boggle.boggle.to_lowercase();
     println!("{boggle:?}");
@@ -62,13 +69,19 @@ async fn boggle_rob(Form(boggle): Form<Boggle>) -> Result<impl IntoResponse, (St
         .body(json!(boggle).to_string())
         .send()
         .await
-        .map_err(|e| {
-            println!("Got an error querying backend: {e:?}");
-            (e.status().unwrap(), "Backend failed".to_string())
-        })?;
+        .map_err(backend_failed)?;
 
     println!("Response: {response:?}");
-    let words = response.json::<Vec<String>>().await.unwrap();
+    if response.status() == StatusCode::BAD_REQUEST {
+        let reason = response.text().await.map_err(backend_failed)?;
+        return Err((StatusCode::BAD_REQUEST, reason));
+    }
+    let words = response
+        .error_for_status()
+        .map_err(backend_failed)?
+        .json::<Vec<String>>()
+        .await
+        .map_err(backend_failed)?;
     println!("Got words: {words:?}");
     context.insert("words", &words);
 

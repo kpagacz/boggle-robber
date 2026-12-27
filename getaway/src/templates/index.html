@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="htmx-config" content='{"reportValidityOfForms": true, "timeout": 20000}' />
     <title>ROB BOGGLE</title>
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
     <script src="https://cdn.tailwindcss.com"></script>
@@ -26,20 +27,49 @@
             autofocus
           />
           <button
-            class="w-full bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-150 ease-in-out"
+            id="rob"
+            class="group w-full disabled:bg-blue-400 disabled:cursor-wait bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-150 ease-in-out"
             hx-post="/boggle/rob"
             hx-swap="outerHTML"
             hx-target="#robbed_words"
+            hx-indicator="#rob, #robbed_words"
+            hx-disabled-elt="this"
+            hx-validate="true"
             type="submit"
           >
-            ROB!
+            <span class="group-[.htmx-request]:hidden">ROB!</span>
+            <span
+              class="hidden group-[.htmx-request]:inline-flex items-center gap-2"
+            >
+              <span
+                class="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin"
+              ></span>
+              Robbing…
+            </span>
           </button>
+          <p id="error" role="alert" class="text-center text-red-700"></p>
         </form>
       </div>
       <div
-        class="w-full bg-white rounded-lg shadow-md leading-relaxed font-mono text-center"
+        class="w-full bg-white rounded-lg shadow-md leading-relaxed font-mono text-center [&.htmx-request]:opacity-40"
         id="robbed_words"
       ></div>
     </div>
+    <script>
+      const error = document.getElementById("error");
+      document.body.addEventListener("htmx:beforeRequest", () => {
+        error.textContent = "";
+      });
+      // Also runs when there is no response at all: connection lost or timeout
+      document.body.addEventListener("htmx:afterRequest", ({ detail }) => {
+        if (detail.successful) return;
+        error.textContent =
+          detail.xhr.status === 400
+            ? "The robbery failed: a board needs 16 letters."
+            : "The robbery failed. Please try again in a moment.";
+        // Don't leave the previous board's words under the error
+        document.getElementById("robbed_words").replaceChildren();
+      });
+    </script>
   </body>
 </html>
