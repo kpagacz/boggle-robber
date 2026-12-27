@@ -15,7 +15,8 @@ trap 'rm -rf "$stage"' EXIT
 
 healthy() {
   local words
-  for _ in $(seq 20); do
+  local deadline=$((SECONDS + 60))
+  while ((SECONDS < deadline)); do
     words=$(curl -fsS -m 10 -d boggle=abcdabcdabcdabcd http://localhost:8000/boggle/rob 2>/dev/null) || true
     if [[ $words == *sjp.pl/abba* ]]; then return 0; fi
     sleep 1

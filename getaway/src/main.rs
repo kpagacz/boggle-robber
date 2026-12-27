@@ -12,13 +12,7 @@ static TEMPLATES: LazyLock<tera::Tera> = LazyLock::new(|| {
     let root = include_str!("./templates/index.html");
     let words = include_str!("./templates/words.html");
 
-    let mut tera = match Tera::new("./templates/*.html") {
-        Ok(t) => t,
-        Err(e) => {
-            println!("Parsing errors: {e}");
-            std::process::exit(1);
-        }
-    };
+    let mut tera = Tera::default();
     tera.autoescape_on(vec![".html"]);
 
     tera.add_raw_templates(vec![("index.html", root), ("words.html", words)])
