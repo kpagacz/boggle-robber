@@ -1,6 +1,8 @@
 use std::str::FromStr;
 mod board;
-use axum::{routing::post, Json, Router};
+mod edge;
+mod trie;
+use axum::{http::StatusCode, routing::post, Json, Router};
 use serde_json::{json, Value};
 
 async fn rob_boggle(Json(board): Json<board::Board>) -> Result<Json<Value>, String> {
@@ -8,9 +10,9 @@ async fn rob_boggle(Json(board): Json<board::Board>) -> Result<Json<Value>, Stri
     Ok(Json(json!(board.good_words())))
 }
 
-async fn rob_boggle_str(Json(board): Json<String>) -> Result<Json<Value>, String> {
+async fn rob_boggle_str(Json(board): Json<String>) -> Result<Json<Value>, (StatusCode, String)> {
     println!("Incoming request to solve Boggle: {board:?}");
-    let board = board::Board::from_str(&board)?;
+    let board = board::Board::from_str(&board).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(json!(board.good_words())))
 }
 

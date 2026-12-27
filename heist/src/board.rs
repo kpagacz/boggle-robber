@@ -1,14 +1,9 @@
+use crate::trie::{self, Node};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-static DICTIONARY: LazyLock<HashSet<String>> = LazyLock::new(|| {
-    include_str!("./rsc/slowa.txt")
-        .lines()
-        .map(str::to_string)
-        .collect::<HashSet<String>>()
-});
 const NEIGHBOURS: [(usize, usize); 8] = [
     (usize::MAX, usize::MAX),
     (usize::MAX, 0),
@@ -19,7 +14,6 @@ const NEIGHBOURS: [(usize, usize); 8] = [
     (1, 0),
     (1, 1),
 ];
-const VISITED: char = '$';
 static CHARS_ORDER: LazyLock<HashMap<char, i32>> =
     LazyLock::new(|| HashMap::from_iter(("aąbcćdeęfghijklłmnńoópqrsśtuvwxyzźż".chars()).zip(1..)));
 
@@ -46,42 +40,56 @@ impl FromStr for Board {
 
 impl Board {
     pub fn good_words(&self) -> Vec<String> {
-        let mut answer = vec![];
+        /// `node` is where `current` leads in the trie. Squares that are already
+        /// used, or whose letter isn't in any word, are `None` in `letters`.
         fn rec(
-            current: &mut Vec<char>,
+            current: &mut String,
+            node: Node,
             x: usize,
             y: usize,
             words: &mut Vec<String>,
-            board: &mut [[char; 4]; 4],
+            board: &[[char; 4]; 4],
+            letters: &mut [[Option<u8>; 4]; 4],
         ) {
+            let Some(letter) = letters[x][y] else { return };
+            // No words start like this, so there's no point in going further
+            let Some(edge) = node.child(letter) else {
+                return;
+            };
             current.push(board[x][y]);
-            let curr_word = current.iter().collect::<String>();
-            if DICTIONARY.contains(&curr_word) {
-                words.push(curr_word);
+            if edge.is_word {
+                words.push(current.clone());
             }
-            let previous = board[x][y];
-            board[x][y] = VISITED;
-
+            letters[x][y] = None;
             NEIGHBOURS.into_iter().for_each(|(dx, dy)| {
                 let new_x = x.wrapping_add(dx);
                 let new_y = y.wrapping_add(dy);
-                if new_x < 4 && new_y < 4 && board[new_x][new_y] != VISITED {
-                    rec(current, new_x, new_y, words, board);
+                if new_x < 4 && new_y < 4 {
+                    rec(current, edge.node, new_x, new_y, words, board, letters);
                 }
             });
-            board[x][y] = previous;
+            letters[x][y] = Some(letter);
             current.pop();
         }
+
+        let mut answer = vec![];
+        let mut letters = self.board.map(|row| row.map(trie::position));
         for x in 0..4 {
             for y in 0..4 {
-                let mut board = self.board;
-                rec(&mut vec![], x, y, &mut answer, &mut board);
+                rec(
+                    &mut String::new(),
+                    Node::root(),
+                    x,
+                    y,
+                    &mut answer,
+                    &self.board,
+                    &mut letters,
+                );
             }
         }
-        let mut answer = answer
-            .into_iter()
-            .filter(|x| x.chars().count() > 2)
-            .collect::<Vec<String>>();
+        answer.retain(|word| word.chars().count() > 2);
+        answer.sort_unstable();
+        answer.dedup();
         answer.sort_by_cached_key(|word| {
             (
                 -(word.chars().count() as i32),
@@ -91,7 +99,6 @@ impl Board {
                     .collect::<Vec<i32>>(),
             )
         });
-        answer.dedup();
 
         answer
     }
@@ -121,7 +128,8 @@ mod tests {
     #[test]
     fn two_letter_words_with_polish_letters_are_filtered_out() {
         // "że" is in the dictionary and is 3 bytes long, but only 2 letters
-        assert!(DICTIONARY.contains("że"));
+        let z = Node::root().child(trie::position('ż').unwrap()).unwrap();
+        assert!(z.node.child(trie::position('e').unwrap()).unwrap().is_word);
         let board = Board::from_str("żexxxxxxxxxxxxxx").unwrap();
 
         assert_eq!(board.good_words(), Vec::<String>::new());
@@ -132,5 +140,20 @@ mod tests {
         let board = Board::from_str("bouteuqixxxxxxxx").unwrap();
 
         assert!(board.good_words().contains(&"boutique".to_string()));
+    }
+
+    #[test]
+    fn words_longer_than_their_prefix_words_are_found() {
+        // "kot" is a word and a prefix of "kotara"
+        let board = Board::from_str("kotaxxarxxxxxxxx").unwrap();
+        let words = board.good_words();
+
+        assert!(words.contains(&"kot".to_string()));
+        assert!(words.contains(&"kotara".to_string()));
+    }
+
+    #[test]
+    fn too_short_boards_are_rejected() {
+        assert!(Board::from_str("abc").is_err());
     }
 }

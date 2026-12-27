@@ -1,7 +1,8 @@
 # boggle-robber
 Rob Boggle
 
-- `heist`: the solver, port 3000. The dictionary (`heist/src/rsc/slowa.txt`) is compiled in.
+- `heist`: the solver, port 3000. `build.rs` turns the dictionary
+  (`heist/src/rsc/slowa.txt`) into a compact trie, which is compiled in.
 - `getaway`: the web frontend, port 8000, behind nginx and Cloudflare.
 
 ## Dictionary
