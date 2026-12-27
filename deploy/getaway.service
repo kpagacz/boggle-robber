@@ -1,0 +1,13 @@
+[Unit]
+Description=Boggle Robber frontend (getaway)
+After=network.target heist.service
+Wants=heist.service
+
+[Service]
+ExecStart=/opt/boggle-robber/getaway
+DynamicUser=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

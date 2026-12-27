@@ -1,0 +1,63 @@
+#!/bin/bash
+# Runs on the server as root. Reads a .tar.gz holding the heist and getaway
+# binaries from stdin, installs them, restarts the services and solves a test
+# board. If that fails, puts the previous binaries back.
+set -euo pipefail
+
+DIR=/opt/boggle-robber
+APPS=(heist getaway)
+
+exec 9>/run/boggle-deploy.lock
+flock -w 120 9 || { echo "another deploy is running" >&2; exit 1; }
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+
+healthy() {
+  local words
+  for _ in $(seq 20); do
+    words=$(curl -fsS -m 10 -d boggle=abcdabcdabcdabcd http://localhost:8000/boggle/rob 2>/dev/null) || true
+    if [[ $words == *sjp.pl/abba* ]]; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+tar -xzf - --no-same-owner -C "$stage" "${APPS[@]}"
+for app in "${APPS[@]}"; do
+  if [ -L "$stage/$app" ] || [ ! -f "$stage/$app" ] || [ ! -s "$stage/$app" ]; then
+    echo "$app is missing, empty or not a regular file" >&2
+    exit 1
+  fi
+done
+
+mkdir -p "$DIR"
+for app in "${APPS[@]}"; do
+  if [ -f "$DIR/$app" ]; then cp -p "$DIR/$app" "$DIR/$app.prev"; fi
+  install -o root -g root -m 755 "$stage/$app" "$DIR/$app.new"
+done
+for app in "${APPS[@]}"; do mv -f "$DIR/$app.new" "$DIR/$app"; done
+
+if systemctl restart "${APPS[@]}" && healthy; then
+  echo "deployed and healthy"
+  exit 0
+fi
+
+echo "new version failed its health check" >&2
+for app in "${APPS[@]}"; do
+  if [ ! -f "$DIR/$app.prev" ]; then
+    echo "no previous version to go back to" >&2
+    exit 1
+  fi
+done
+for app in "${APPS[@]}"; do
+  cp -p "$DIR/$app.prev" "$DIR/$app.new"
+  mv -f "$DIR/$app.new" "$DIR/$app"
+done
+systemctl restart "${APPS[@]}" || true
+if healthy; then
+  echo "rolled back to the previous version" >&2
+else
+  echo "ROLLBACK IS UNHEALTHY TOO, the site is probably down" >&2
+fi
+exit 1

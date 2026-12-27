@@ -1,0 +1,12 @@
+[Unit]
+Description=Boggle Robber solver (heist)
+After=network.target
+
+[Service]
+ExecStart=/opt/boggle-robber/heist
+DynamicUser=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

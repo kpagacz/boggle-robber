@@ -1,0 +1,66 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        app: [heist, getaway]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Same OS and architecture as the server, so no cross-compiling
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    env:
+      # Not an Elastic IP: this changes if the instance is stopped and started
+      SERVER: 52.59.249.245
+      SERVER_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOATmPkzo5/UM7Ib6mt8kzpuJgKM/D/j/ILz6+cIG0ii
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          (cd heist && cargo build --release --locked)
+          (cd getaway && cargo build --release --locked)
+      - name: Deploy
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -o pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" >"$RUNNER_TEMP/key"
+          echo "$SERVER $SERVER_KEY" >"$RUNNER_TEMP/known_hosts"
+          # The key can only run boggle-deploy, which reads this archive
+          tar -czf - -C "$PWD/heist/target/release" heist -C "$PWD/getaway/target/release" getaway |
+            ssh -T -i "$RUNNER_TEMP/key" -o IdentitiesOnly=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+              -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "deploy@$SERVER"
+      - name: Check the live site
+        run: |
+          words=$(curl -fsS --retry 3 --max-time 20 -d boggle=abcdabcdabcdabcd https://rob-boggle.pagacz.io/boggle/rob)
+          [[ $words == *sjp.pl/abba* ]]
