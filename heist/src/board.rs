@@ -80,7 +80,7 @@ impl Board {
         }
         let mut answer = answer
             .into_iter()
-            .filter(|x| x.len() > 2)
+            .filter(|x| x.chars().count() > 2)
             .collect::<Vec<String>>();
         answer.sort_by_cached_key(|word| {
             (
@@ -114,6 +114,15 @@ mod tests {
         let deserialized = serde_json::from_str::<Board>(board).unwrap();
 
         let ans = deserialized.good_words();
-        assert_eq!(ans, vec!["aa", "aaa", "abba", "ba", "bab", "baba"])
+        assert_eq!(ans, vec!["abba", "baba", "aaa", "bab"])
+    }
+
+    #[test]
+    fn two_letter_words_with_polish_letters_are_filtered_out() {
+        // "że" is in the dictionary and is 3 bytes long, but only 2 letters
+        assert!(DICTIONARY.contains("że"));
+        let board = Board::from_str("żexxxxxxxxxxxxxx").unwrap();
+
+        assert_eq!(board.good_words(), Vec::<String>::new());
     }
 }
